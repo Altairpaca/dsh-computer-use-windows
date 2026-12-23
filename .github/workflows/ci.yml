@@ -18,6 +18,9 @@ jobs:
       - name: Check plugin JavaScript syntax
         run: node --check plugins/index.js
 
+      - name: DSH compatibility manifest
+        run: node --test tests/manifest.test.mjs
+
       - name: Parse PowerShell sources
         shell: pwsh
         run: |
