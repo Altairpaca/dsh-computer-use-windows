@@ -8,6 +8,10 @@
         # helperPath: override the bundled helper/cu.ps1 location (absolute path).
         # Default: resolved relative to this package.
         helperPath: ''
+        # shellPath: PowerShell executable used to run helper/cu.ps1.
+        # Default: Windows PowerShell 5.1 (powershell.exe), which loads the
+        # WinRT OCR types; override only if a custom interpreter can load them.
+        shellPath: ''
         # enableVision: advertise the computer_vision tool (config.json still
         # decides whether it actually calls a provider; pure-OCR mode is set
         # through config.json "vision.enabled": false).

@@ -11,6 +11,7 @@
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import z from "@deepseek-ai/schemastery";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 
@@ -21,6 +22,7 @@ const inject = ["tools", "systemPrompt"];
 
 const Config = z.object({
   helperPath: z.string().default(""),
+  shellPath: z.string().default(""),
   enableVision: z.boolean().default(true)
 });
 
@@ -33,12 +35,34 @@ function resolveHelper(config) {
 }
 
 /**
+ * Resolve the PowerShell executable that runs helper/cu.ps1.
+ *
+ * helper/cu.ps1 loads Windows Runtime (WinRT) types for OCR. PowerShell 7
+ * (pwsh) cannot resolve those ContentType=WindowsRuntime type literals on
+ * current Windows images, while the built-in Windows PowerShell 5.1 runs
+ * them. Prefer powershell.exe, allow an explicit config/env override, and
+ * fall back to the absolute Windows PowerShell path when PATH is restricted.
+ */
+function resolveShell(config) {
+  const configured = typeof config?.shellPath === "string" ? config.shellPath.trim() : "";
+  if (configured !== "") return configured;
+  const fromEnv = typeof process.env.DSH_CU_SHELL === "string" ? process.env.DSH_CU_SHELL.trim() : "";
+  if (fromEnv !== "") return fromEnv;
+  if (process.platform === "win32") {
+    const root = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+    const full = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (existsSync(full)) return full;
+  }
+  return "powershell.exe";
+}
+
+/**
  * Run one helper command. Returns the parsed JSON from stdout.
  * Rejects with the helper's {error} message; enforces timeoutMs via exec signal.
  */
-function runHelper(helperPath, payload, exec, timeoutMs = 60000) {
+function runHelper(helperPath, shellPath, payload, exec, timeoutMs = 60000) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", helperPath], {
+    const child = spawn(shellPath, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helperPath], {
       env: { ...process.env, CU_ARGS: JSON.stringify(payload) },
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"]
@@ -83,7 +107,7 @@ function runHelper(helperPath, payload, exec, timeoutMs = 60000) {
 }
 
 /** Build a thin tool: name/desc/params -> helper payload mapping. */
-function adapterTool(helperPath, spec) {
+function adapterTool(helperPath, shellPath, spec) {
   return defineTool({
     name: spec.name,
     description: spec.description,
@@ -95,13 +119,14 @@ function adapterTool(helperPath, spec) {
     timeoutMs: spec.timeoutMs ?? 90000,
     async execute(args, exec) {
       const payload = { cmd: spec.cmd, ...args };
-      return runHelper(helperPath, payload, exec, spec.timeoutMs ?? 90000);
+      return runHelper(helperPath, shellPath, payload, exec, spec.timeoutMs ?? 90000);
     }
   });
 }
 
 function apply(ctx, config = {}) {
   const helperPath = resolveHelper(config);
+  const shellPath = resolveShell(config);
   ctx.systemPrompt.section({
     name: "tool:computer-use-windows",
     order: 200,
@@ -114,7 +139,7 @@ function apply(ctx, config = {}) {
       "any vision provider; computer_vision is optional."
   });
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_screenshot",
     cmd: "screen",
     description: "Capture the full virtual screen or a target window. Returns the PNG path, pixel size, window rect, and offset_x/offset_y (window origin in screen space). Pass window:{by:'title'|'process'|'hwnd', value} to crop to a window.",
@@ -127,7 +152,7 @@ function apply(ctx, config = {}) {
     }
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_ocr",
     cmd: "ocr",
     description: "OCR an image (or fresh screenshot) with Windows OCR. Returns words[] with per-word pixel boxes (x/y/w/h + centers cx/cy), lines[], and matches[] for a query. Coordinates are in the ORIGINAL image space; when a window is given, offset_x/offset_y is the window origin and words are filtered to the window rect.",
@@ -139,7 +164,7 @@ function apply(ctx, config = {}) {
     timeoutMs: 120000
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_click_text",
     cmd: "click_text",
     description: "Click the center of OCR-matched text inside a target window, then VERIFY: re-OCR and check expect (text should appear) and/or expect_absent (text should disappear), retrying with an offset grid. Returns attempts and an evidence screenshot. This is the preferred interaction primitive.",
@@ -152,7 +177,7 @@ function apply(ctx, config = {}) {
     timeoutMs: 120000
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_mouse",
     cmd: "mouse",
     description: "Mouse actions: move/click/double_click/right_click/scroll/drag. Coordinates are window-local when a window is given (or coords.window config) and coords.space=window; the helper adds the window origin and residual offset automatically. Focuses the target window first when auto_focus is enabled.",
@@ -168,7 +193,7 @@ function apply(ctx, config = {}) {
     }
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_keyboard",
     cmd: "key",
     description: "Keyboard: press a key, hotkey combos, or type text (non-ASCII via clipboard paste). Keys: enter/tab/esc/space/backspace/delete/home/end/pageup/pagedown/arrows/f1-f24/ctrl/shift/alt/win.",
@@ -180,7 +205,7 @@ function apply(ctx, config = {}) {
     }
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_window",
     cmd: "window",
     description: "Window management: list (visible windows with rects), rect (resolve a window spec to its current rect + hwnd), focus (bring to foreground with AttachThreadInput fallback and report whether it became foreground).",
@@ -194,7 +219,7 @@ function apply(ctx, config = {}) {
   // call. Until implemented, compose the individual tools in Code Mode instead.
 
   if (config.enableVision !== false) {
-    ctx.tools.register(adapterTool(helperPath, {
+    ctx.tools.register(adapterTool(helperPath, shellPath, {
       name: "computer_vision",
       cmd: "vision",
       description: "Ask the configured vision provider about a screenshot (or fresh capture). With grounding=box the response should include a {x1,y1,x2,y2} box in image pixels, which the helper extracts. Disabled entirely in pure-OCR mode (vision.enabled=false).",
@@ -208,7 +233,7 @@ function apply(ctx, config = {}) {
     }));
   }
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_calibrate",
     cmd: "calibrate",
     description: "Calibration: probe (move cursor to a screen point and report actual position/delta) or set-offset (persist residual dx/dy into config.json, applied to every subsequent click).",
@@ -221,7 +246,7 @@ function apply(ctx, config = {}) {
     }
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_config",
     cmd: "config",
     description: "Read or patch helper config.json (vision provider/model/key env, OCR settings, coords, verify, dpi). get returns the effective config with the key env redacted; set merges a patch.",
@@ -231,10 +256,10 @@ function apply(ctx, config = {}) {
     }
   }));
 
-  ctx.tools.register(adapterTool(helperPath, {
+  ctx.tools.register(adapterTool(helperPath, shellPath, {
     name: "computer_health",
     cmd: "health",
-    description: "Health check: pwsh version, DPI awareness, OCR language availability, helper temp dir.",
+    description: "Health check: PowerShell version, DPI awareness, OCR language availability, helper temp dir.",
     parameters: {}
   }));
 }

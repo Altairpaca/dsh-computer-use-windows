@@ -15,7 +15,7 @@ DSH Host 插件  plugins/index.js          ← Cordis bundle (dsh.bundle.patch)
    │  ctx.tools.register(defineTool(...))  每个工具:参数校验 → 调用 helper → 结构化输出
    ▼
 PowerShell helper  helper/cu.ps1          ← 唯一触碰 Windows 的层
-   │  每次调用独立进程(pwsh),参数经 env CU_ARGS(JSON),结果经 stdout(JSON)
+   │  每次调用独立进程(默认 Windows PowerShell 5.1 powershell.exe;可用 shellPath 覆盖),参数经 env CU_ARGS(JSON),结果经 stdout(JSON)
    ▼
 Windows API: user32 (SetCursorPos/mouse_event/keybd_event/SetWindowPos)
              WinRT OCR (Windows.Media.Ocr)
@@ -122,7 +122,7 @@ Windows API: user32 (SetCursorPos/mouse_event/keybd_event/SetWindowPos)
 
 | 环节 | 措施 |
 |---|---|
-| DPI | 进程声明 `SetProcessDpiAwarenessContext(PerMonitorV2)`:截图(CopyFromScreen)与注入(SetCursorPos)处于同一物理像素空间;pwsh 若已声明则跳过(避免 ERROR_ACCESS_DENIED) |
+| DPI | 进程声明 `SetProcessDpiAwarenessContext(PerMonitorV2)`:截图(CopyFromScreen)与注入(SetCursorPos)处于同一物理像素空间;PowerShell 若已声明则跳过(避免 ERROR_ACCESS_DENIED) |
 | 窗口偏移 | 所有截图/OCR 在窗口 rect 上归一:OCR 词坐标 = 窗口局部;点击时自动 +窗口 (left,top)。窗口移动后 rect 重新查询,不存在陈旧偏移 |
 | 裁剪 | 工具层不再允许"裁剪后直接点击":任何 crop 返回 `{file, offset_x, offset_y}`,点击必须带 offset 回加 |
 | 残留误差 | `coords.residual_offset` 持久化,`computer_calibrate` 写入;OCR 词中心点击命中即无需视觉 |
