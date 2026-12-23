@@ -80,18 +80,18 @@ Requirements:
 Run on the **target Windows workstation**:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-health.ps1
+powershell.exe -NoProfile -File .\scripts\check-health.ps1
 ```
 
 The script exercises the helper health path and window enumeration. Missing OCR language support is reported as a warning rather than silently treated as available.
 
-The plugin launches `helper/cu.ps1` with Windows PowerShell 5.1 by default. Set the optional plugin config `shellPath` (or the `DSH_CU_SHELL` environment variable) only when you need to point at a specific interpreter; a custom PowerShell 7 build must first be able to load the WinRT OCR types itself.
+The plugin launches `helper/cu.ps1` with Windows PowerShell 5.1 by default and leaves the user's PowerShell execution policy in effect. Set the optional plugin config `shellPath` (or the `DSH_CU_SHELL` environment variable) only when you need to point at a specific interpreter; a custom PowerShell 7 build must first be able to load the WinRT OCR types itself.
 
 For a direct helper call:
 
 ```powershell
 $env:CU_ARGS = '{"cmd":"screen"}'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./helper/cu.ps1
+powershell.exe -NoProfile -File ./helper/cu.ps1
 ```
 
 ## Hosted CI

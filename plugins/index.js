@@ -62,7 +62,7 @@ function resolveShell(config) {
  */
 function runHelper(helperPath, shellPath, payload, exec, timeoutMs = 60000) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(shellPath, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helperPath], {
+    const child = spawn(shellPath, ["-NoProfile", "-NonInteractive", "-File", helperPath], {
       env: { ...process.env, CU_ARGS: JSON.stringify(payload) },
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"]
